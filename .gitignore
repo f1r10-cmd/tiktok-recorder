@@ -1,0 +1,35 @@
+# --- Python / backend ---------------------------------------------------
+management/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Node / frontend ----------------------------------------------------
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# --- Runtime state (never committed) ------------------------------------
+data/
+recordings/
+logs/
+*.pid
+*.db
+*.db-wal
+*.db-shm
+
+# --- Local configuration / secrets --------------------------------------
+.env
+.env.local
+
+# --- Editor / OS --------------------------------------------------------
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.screenshots/
