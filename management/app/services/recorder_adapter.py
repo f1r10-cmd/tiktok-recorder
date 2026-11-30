@@ -87,7 +87,7 @@ class RecorderAdapter:
             str(self.entrypoint),
             username,
             "--out",
-            str(out_file),
+            str((self.settings.root_dir / Path(out_file)).resolve() if not Path(out_file).is_absolute() else Path(out_file).resolve()),
             "--quality",
             self.validate_quality(quality),
             "--container",

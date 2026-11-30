@@ -28,6 +28,23 @@ Open the dashboard at `http://127.0.0.1:8787/` (API docs at `/docs`). The
 default login is `admin` / `admin` — change it via `TR_ADMIN_PASSWORD` in
 `.env` before exposing the app (see `.env.example`).
 
+## Quick start (Docker / Linux)
+
+On any Linux host with Docker Engine 24+ and the Compose v2 plugin, the whole
+platform — backend, dashboard **and** the recorder engine (Node.js + FFmpeg) —
+runs as one container:
+
+```bash
+docker compose up -d --build     # build and start
+docker compose logs -f           # follow the log
+docker compose down              # stop (reaps recorder + ffmpeg process groups)
+```
+
+Then open `http://127.0.0.1:8787/`. State is kept in `./data` (SQLite),
+`./recordings` (MP3 output) and `./logs`. See
+[docs/DOCKER.md](docs/DOCKER.md) for configuration, LAN access, reverse-proxy
+(HTTPS) setup and troubleshooting.
+
 ## Workspace layout
 
 ```text
@@ -42,7 +59,10 @@ TikTokRecorder/
 ├── data/              # SQLite database (management.db)
 ├── logs/              # backend + application logs, backend.pid
 ├── scripts/           # setup.ps1, start.ps1, stop.ps1, health-check.ps1
-├── docs/              # specification, architecture, operations, status
+├── docker/            # entrypoint.sh used by the container image
+├── docs/              # specification, architecture, operations, status, Docker
+├── Dockerfile         # Linux container image (backend + dashboard + engine)
+├── docker-compose.yml # one-command Linux deployment
 ├── .env.example
 ├── MASTER_PROMPT.md
 └── README.md
@@ -73,14 +93,15 @@ TikTokRecorder/
 - `docs/IMPLEMENTATION_PLAN.md` — execution order.
 - `docs/ACCEPTANCE_TESTS.md` — definition of done and verification.
 - `docs/WINDOWS_OPERATIONS.md` — Windows setup, runtime and LAN guidance.
+- `docs/DOCKER.md` — Linux/Docker deployment, configuration and troubleshooting.
 - `docs/IMPLEMENTATION_STATUS.md` — verified delivery status and report.
 
 ## Deployment facts
 
-- Target: Windows 10/11.
+- Targets: Windows 10/11 natively, **or** any Linux host via Docker / Compose.
 - Backend Python dependencies are managed with `uv`.
 - Recorder engine is Node.js, invoked through a safe adapter (no shell).
 - Database: SQLite. Frontend: React + TypeScript + Vite.
 - Final user-facing format: MP3 (converted from the engine's video output).
-- No Docker, VMs, Kubernetes, cloud deployment, paid APIs, or public internet
-  exposure by default.
+- The container image bundles FFmpeg and Node.js; no Kubernetes, cloud services
+  or paid APIs are required, and the service binds to localhost by default.

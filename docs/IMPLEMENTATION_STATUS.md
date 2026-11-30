@@ -50,7 +50,7 @@ platform is stopped.)
 | --- | --- |
 | Test suite (`pytest -q`) | **65 passed** |
 | Lint (`ruff check .`) | **All checks passed!** |
-| Format (`ruff format --check .`) | **49 files already formatted** |
+| Format (`ruff format --check .`) | **48 files already formatted** |
 | Frontend (`npm run build`) | `tsc -b && vite build` succeeds (50 modules, 187.71 kB JS) |
 | Runtime `/api/health` | `status=ok` — node, recorder, ffmpeg, ffprobe, database all available |
 
@@ -142,3 +142,62 @@ powershell -ExecutionPolicy Bypass -File scripts\health-check.ps1
 ```
 
 Dashboard: `http://127.0.0.1:8787/` — API docs: `http://127.0.0.1:8787/docs`.
+
+## 9. Linux / Docker deployment
+
+An additional, self-contained deployment path delivers the entire platform —
+FastAPI backend, React dashboard **and** the external recorder engine (Node.js +
+FFmpeg) — as a single Linux container.
+
+| Artifact | Purpose |
+| --- | --- |
+| `Dockerfile` | Three-stage build: `recorder-build` (engine CLI), `frontend-build` (Vite), `runtime` (`python:3.12-slim-bookworm` + ffmpeg + nodejs + `tini` + `gosu`) |
+| `docker-compose.yml` | One-command startup, `TR_*` configuration, three bind volumes, healthcheck, `stop_grace_period`, log rotation |
+| `docker/entrypoint.sh` | Normalises volume ownership to `PUID`/`PGID` and drops privileges via `gosu` |
+| `.dockerignore` | Keeps `.env`, `data/`, `logs/`, `recordings/`, `node_modules` and build output out of the image |
+| `.gitattributes` | Forces LF line endings for shell/Docker/YAML files so scripts run inside Linux containers |
+
+Key design points:
+
+- The recorder engine is **built from its vendored sources** (`npm ci` +
+  `npm run build`) at the recorded commit `04e28af0d6ac1512cd3a40f3c968bb5a93c3ad44`;
+  it is not patched or replaced, and its LICENSE/README are copied into the
+  image for attribution.
+- Python dependencies are installed from `management/uv.lock` with
+  `uv sync --frozen --no-install-project --no-dev`.
+- `PROJECT_ROOT` resolves to `/app` inside the image, so the recorder entrypoint
+  (`/app/recorder-engine/node/dist/cli.js`), workdir
+  (`/app/recorder-engine/node`) and frontend dist (`/app/frontend/dist`) match
+  the backend defaults — no path overrides are needed beyond the storage
+  redirects (`TR_DATA_DIR=/data`, `TR_RECORDINGS_DIR=/recordings`,
+  `TR_LOGS_DIR=/logs`).
+- The dashboard uses same-origin relative URLs (`/api/...`, `/ws/events` when
+  served by the backend), so it works behind the container without extra
+  configuration.
+- On stop, recorder processes are signalled **as a process group**
+  (`start_new_session=True` + `os.killpg`, SIGTERM then SIGKILL), so the
+  recorder, its Node.js process and its FFmpeg grandchild are reaped together —
+  no orphaned processes or partial writes.
+
+### Verification performed on this host
+
+Docker is **not installed on the Windows development host**, so the image could
+not be built here. The Docker deliverables were therefore verified **statically**:
+
+| Check | Result |
+| --- | --- |
+| `docker-compose.yml` parsed with `yaml.safe_load` | **valid** — service keys, volumes and ports parse correctly |
+| Every `COPY` source in `Dockerfile` exists on disk | **17/17 present** (engine sources, frontend, `management` lockfile, licences, entrypoint) |
+| `.dockerignore` does not exclude any `COPY` source | confirmed |
+| Backend after the POSIX process-group change (`pytest -q`) | **65 passed** |
+| Lint / format after the change | **ruff check clean, 48 files formatted** |
+
+The image itself must be built on a Docker-enabled Linux host:
+
+```bash
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8787/api/health
+```
+
+See [DOCKER.md](./DOCKER.md) for the full operator guide.
+

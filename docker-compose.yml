@@ -1,0 +1,96 @@
+# TikTok Live Recorder Management Platform - Docker Compose (Linux)
+#
+#   docker compose up -d --build          start (builds the image on first run)
+#   docker compose logs -f                follow the backend log
+#   docker compose down                   stop and remove the container
+#
+# The dashboard is then available on http://127.0.0.1:8787/
+# Default credentials are admin / admin - change TR_ADMIN_PASSWORD and
+# TR_SECRET_KEY before exposing the service beyond localhost.
+#
+# Values not listed here fall back to the backend defaults; every TR_* variable
+# documented in .env.example can be added to the "environment" block. A local
+# ".env" file next to this compose file is picked up automatically.
+
+name: tiktok-recorder
+
+services:
+  management:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tiktok-recorder-management:latest
+    container_name: tiktok-recorder
+    restart: unless-stopped
+
+    # Loopback-only by default. Set TR_BIND_ADDRESS=0.0.0.0 to expose the
+    # dashboard on the LAN (keep authentication enabled and set CORS origins).
+    ports:
+      - "${TR_BIND_ADDRESS:-127.0.0.1}:${TR_HOST_PORT:-8787}:8787"
+
+    environment:
+      # --- HTTP ---------------------------------------------------------
+      TR_HOST: "0.0.0.0"
+      TR_PORT: "8787"
+      TR_CORS_ORIGINS: "${TR_CORS_ORIGINS:-}"
+
+      # --- Storage inside the container (backed by the volumes below) ----
+      TR_DATA_DIR: /data
+      TR_RECORDINGS_DIR: /recordings
+      TR_LOGS_DIR: /logs
+
+      # --- Security ------------------------------------------------------
+      TR_AUTH_ENABLED: "${TR_AUTH_ENABLED:-true}"
+      TR_ADMIN_USERNAME: "${TR_ADMIN_USERNAME:-admin}"
+      TR_ADMIN_PASSWORD: "${TR_ADMIN_PASSWORD:-admin}"
+      TR_SECRET_KEY: "${TR_SECRET_KEY:-change-me-in-env}"
+      TR_SESSION_TTL_MINUTES: "${TR_SESSION_TTL_MINUTES:-720}"
+
+      # --- Recorder engine ------------------------------------------------
+      # Optional TikTools API key; anonymous resolve works but is rate limited.
+      TR_RECORDER_API_KEY: "${TR_RECORDER_API_KEY:-}"
+      TR_RECORDER_QUALITY: "${TR_RECORDER_QUALITY:-origin}"
+      TR_RECORDER_CONTAINER: "${TR_RECORDER_CONTAINER:-mp4}"
+      TR_RECORDER_MAX_DURATION_SECONDS: "${TR_RECORDER_MAX_DURATION_SECONDS:-0}"
+      TR_DELETE_SOURCE_AFTER_CONVERSION: "${TR_DELETE_SOURCE_AFTER_CONVERSION:-true}"
+
+      # --- Concurrency / resource admission ------------------------------
+      TR_MAX_CONCURRENT_RECORDINGS: "${TR_MAX_CONCURRENT_RECORDINGS:-3}"
+      TR_SCHEDULER_INTERVAL_SECONDS: "${TR_SCHEDULER_INTERVAL_SECONDS:-2}"
+      TR_CPU_THRESHOLD_PERCENT: "${TR_CPU_THRESHOLD_PERCENT:-90}"
+      TR_MEM_THRESHOLD_PERCENT: "${TR_MEM_THRESHOLD_PERCENT:-90}"
+      TR_MIN_FREE_RAM_MB: "${TR_MIN_FREE_RAM_MB:-512}"
+      TR_MIN_FREE_DISK_MB: "${TR_MIN_FREE_DISK_MB:-2048}"
+      TR_RESOURCE_BREACH_SAMPLES: "${TR_RESOURCE_BREACH_SAMPLES:-2}"
+      TR_STOP_TIMEOUT_SECONDS: "${TR_STOP_TIMEOUT_SECONDS:-15}"
+      TR_START_GRACE_SECONDS: "${TR_START_GRACE_SECONDS:-20}"
+
+      # --- Container housekeeping ---------------------------------------
+      # Match the host user so bind-mounted files have sane ownership.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+
+    volumes:
+      # SQLite database (management.db + WAL files)
+      - ./data:/data
+      # Recorder output: staging/, completed/ (MP3 per account/date), failed/
+      - ./recordings:/recordings
+      # Application and per-recording process logs
+      - ./logs:/logs
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+    # Give the backend time to terminate recorder/ffmpeg process groups.
+    stop_grace_period: 40s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

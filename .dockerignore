@@ -1,0 +1,50 @@
+# ---------- VCS / editor ----------
+.git
+.gitattributes
+.gitignore
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+
+# ---------- Secrets & machine-local config (never baked into the image) ----------
+.env
+.env.*
+!.env.example
+
+# ---------- Local runtime state ----------
+data/
+logs/
+recordings/
+*.pid
+*.db
+*.db-wal
+*.db-shm
+
+# ---------- Python ----------
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+*.egg-info/
+management/.venv/
+**/uv.lock.bak
+
+# ---------- Node / frontend build artefacts (rebuilt inside the image) ----------
+**/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# ---------- Recorder engine: keep sources, drop build output & local state ----------
+recorder-engine/.git/
+recorder-engine/python/
+recorder-engine/node/dist/
+recorder-engine/node/recordings/
+
+# ---------- Not needed inside the image ----------
+docs/
+scripts/
+MASTER_PROMPT.md
+*.log

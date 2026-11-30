@@ -1,4 +1,4 @@
-"""Windows-compatible child process management.
+"""Cross-platform child process management (Windows-first, Linux/Docker ready).
 
 Responsibilities:
 * start recorder/ffmpeg processes safely (argument arrays, never a shell);
@@ -6,6 +6,14 @@ Responsibilities:
 * track PIDs and exit codes;
 * terminate a process and its children (graceful request, then forced tree kill);
 * clean up on application shutdown so no orphan processes remain.
+
+Termination strategy per platform:
+
+* Windows - ``taskkill /PID <pid> /T [/F]`` kills the whole process tree, backed
+  by a kill-on-close Job Object (see :mod:`app.services.winjob`).
+* POSIX   - children are started in their own session/process group
+  (``start_new_session=True``) and the group is signalled with ``SIGTERM`` and
+  then ``SIGKILL``, so recorder *and* ffmpeg grandchildren are reaped.
 """
 
 from __future__ import annotations
@@ -13,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -79,9 +88,15 @@ class ProcessManager:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(log_path, "ab", buffering=0)
 
+        # Windows: new process group + no console window (tree kill via taskkill).
+        # POSIX: new session so the recorder + ffmpeg tree shares one process
+        # group that can be signalled as a unit.
         creationflags = 0
+        start_new_session = False
         if sys.platform == "win32":
-            creationflags = _CREATE_NEW_PROCESS_GROUP | _CREATE_NO_WINDOW
+            creationflags = _CREATE_NEW_PROCESS_GROUP
+        else:
+            start_new_session = True
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -92,6 +107,7 @@ class ProcessManager:
                 stdout=log_handle,
                 stderr=asyncio.subprocess.STDOUT,
                 creationflags=creationflags,
+                start_new_session=start_new_session,
             )
         except FileNotFoundError as exc:
             log_handle.close()
@@ -115,13 +131,14 @@ class ProcessManager:
         self._close_log(key)
         return code if code is not None else -1
 
-    async def terminate(self, key: str, timeout: float, grace_period: float = 3.0) -> int | None:
+    async def terminate(self, key: str, timeout: float, grace_period: float = 12.0) -> int | None:
         """Stop a process and its children.
 
-        Strategy: issue a non-forced ``taskkill`` (graceful request) for
-        ``grace_period`` seconds, then force-kill the whole tree. The recorder
-        writes a fragmented MP4 that remains playable after an abrupt stop, so
-        forced termination does not corrupt otherwise-valid output.
+        Strategy: issue a graceful request (non-forced ``taskkill`` on Windows,
+        ``SIGTERM`` to the process group on POSIX) for ``grace_period`` seconds,
+        then force-kill the whole tree (``taskkill /F`` / ``SIGKILL``). The
+        recorder writes a fragmented MP4 that remains playable after an abrupt
+        stop, so forced termination does not corrupt otherwise-valid output.
         """
         running = self._running.get(key)
         if running is None:
@@ -132,7 +149,15 @@ class ProcessManager:
         running.stopped = True
         pid = running.pid
 
-        await self._taskkill(pid, force=False)
+        if sys.platform == "win32":
+            try:
+                running.process.send_signal(signal.CTRL_BREAK_EVENT)
+            except (ProcessLookupError, OSError, ValueError) as exc:
+                logger.warning("CTRL_BREAK_EVENT failed for pid=%s: %s", pid, exc)
+                await self._taskkill(pid, force=False)
+        else:
+            await self._taskkill(pid, force=False)
+
         try:
             await asyncio.wait_for(running.process.wait(), timeout=grace_period)
             self._close_log(key)
@@ -151,10 +176,7 @@ class ProcessManager:
 
     async def _taskkill(self, pid: int, force: bool) -> None:
         if sys.platform != "win32":
-            try:
-                os.kill(pid, 9)
-            except (ProcessLookupError, PermissionError):
-                pass
+            self._signal_posix(pid, force)
             return
         args = ["taskkill", "/PID", str(pid), "/T"]
         if force:
@@ -175,6 +197,32 @@ class ProcessManager:
                     running.process.terminate()
                 except ProcessLookupError:
                     pass
+
+    @staticmethod
+    def _signal_posix(pid: int, force: bool) -> None:
+        """Signal a child's whole process group (recorder + node + ffmpeg).
+
+        Children are spawned with ``start_new_session=True``, so each one leads
+        its own process group and signalling that group reaps the ffmpeg
+        grandchild instead of orphaning it. Falls back to signalling the single
+        process when the group cannot be used (or would be our own group).
+        """
+        sig = signal.SIGKILL if force else signal.SIGTERM
+        try:
+            pgid: int | None = os.getpgid(pid)
+        except (ProcessLookupError, PermissionError, OSError):
+            pgid = None
+        if pgid is not None:
+            try:
+                if pgid != os.getpgid(0):
+                    os.killpg(pgid, sig)
+                    return
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        try:
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
 
     async def shutdown(self) -> None:
         """Terminate every managed process. Called on application shutdown."""

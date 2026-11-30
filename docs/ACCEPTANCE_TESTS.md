@@ -88,6 +88,24 @@ Trae must report actual commands and outcomes. Do not claim unrun tests passed.
 - [ ] No core feature is left as a placeholder.
 - [ ] Known limitations are explicit.
 
+## I. Linux / Docker deployment
+- [ ] `Dockerfile` builds all three stages (engine, dashboard, runtime).
+- [ ] `docker-compose.yml` is valid YAML and starts the service with
+      `docker compose up -d --build`.
+- [ ] Container `/api/health` returns `ok` (node, recorder, ffmpeg, ffprobe, db).
+- [ ] Dashboard is served from `/` inside the container.
+- [ ] `ffmpeg -version` and `node --version` succeed inside the container.
+- [ ] State persists across `docker compose restart` (SQLite in `/data`,
+      MP3s in `/recordings`).
+- [ ] `docker compose stop` reaps the recorder **and** its ffmpeg child process
+      group (no orphans).
+- [ ] Every `COPY` source exists and none is excluded by `.dockerignore`.
+
+> Static gates (YAML validity, `COPY` source existence, `.dockerignore`) are
+> checked on any host. The build/run gates require a Docker-enabled Linux host;
+> their static-verification status is recorded in
+> [`IMPLEMENTATION_STATUS.md`](./IMPLEMENTATION_STATUS.md) §9.
+
 ## Final acceptance
 
 The project is accepted only when a user can add an account, create a recording job from the dashboard, have it queued or started according to resource availability, observe and stop the process, and access a validated completed MP3 file — using the supplied existing recorder engine.
