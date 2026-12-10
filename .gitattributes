@@ -1,7 +1,7 @@
 * text=auto
 
 # Shell scripts, Docker files and YAML must keep LF endings so they work inside
-# Linux containers even when the repository is checked out on Windows.
+# Linux containers.
 *.sh          text eol=lf
 Dockerfile    text eol=lf
 *.dockerignore text eol=lf
@@ -9,6 +9,3 @@ Dockerfile    text eol=lf
 *.yaml        text eol=lf
 entrypoint.sh text eol=lf
 
-# Windows PowerShell scripts keep CRLF.
-*.ps1         text eol=crlf
-*.bat         text eol=crlf

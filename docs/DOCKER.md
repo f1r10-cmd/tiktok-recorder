@@ -3,8 +3,7 @@
 Run the whole platform — management backend, dashboard **and** the external
 recorder engine — as a single Linux container.
 
-The Windows-native workflow (`scripts/setup.ps1`, `start.ps1`, …) is unchanged;
-Docker is an additional, self-contained deployment path.
+Docker Compose on Linux is the supported deployment path. Set `TR_MONITOR_ENABLED=true` in `.env` to enable automatic monitoring for authorized accounts.
 
 ---
 
@@ -229,7 +228,5 @@ docker compose build --build-arg NODE_VERSION=22 --build-arg PYTHON_VERSION=3.13
 
 ## 11. Related documentation
 
-* [`WINDOWS_OPERATIONS.md`](./WINDOWS_OPERATIONS.md) — native Windows deployment
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md) — components and data flow
 * [`RECORDER_ADAPTER.md`](./RECORDER_ADAPTER.md) — the verified recorder CLI contract
-* [`IMPLEMENTATION_STATUS.md`](./IMPLEMENTATION_STATUS.md) — verified status and test evidence

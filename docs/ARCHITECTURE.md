@@ -9,6 +9,7 @@ Browser (React + TypeScript)
         v
 FastAPI Management Backend
   ├── Account Service
+  ├── Live Monitor (opt-in)
   ├── Recording Service / State Machine
   ├── Job Manager / Queue
   ├── Resource Manager
@@ -31,6 +32,7 @@ Staging audio -> validate/convert if required -> completed MP3
 - **Frontend:** presentation and user actions only. It does not start OS processes.
 - **FastAPI routes:** authentication, validation, service invocation, response serialization.
 - **Account Service:** account CRUD and username normalization.
+- **Live Monitor:** checks enabled accounts sequentially, queues on LIVE, re-arms on OFFLINE, respects provider errors and rate limits. The SQLite live latch prevents repeating an already observed live episode.
 - **Recording Service:** job creation, lifecycle transitions, retry/cancel rules.
 - **Job Manager:** queue and admission scheduling.
 - **Resource Manager:** resource measurements and start/hold decisions.
@@ -42,7 +44,7 @@ Staging audio -> validate/convert if required -> completed MP3
 
 ## 3. Runtime flow
 
-1. User submits a recording request.
+1. User submits a recording request or the live monitor observes a new LIVE episode.
 2. Backend validates account and checks for duplicate active jobs.
 3. Recording row and `QUEUED` event are persisted.
 4. Job Manager asks Resource Manager whether a new process may start.

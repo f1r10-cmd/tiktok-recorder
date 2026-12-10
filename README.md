@@ -44,11 +44,10 @@ TikTokRecorder/
 ├── data/              # SQLite database (management.db)
 ├── logs/              # backend + application logs, backend.pid
 ├── docker/            # entrypoint.sh used by the container image
-├── docs/              # specification, architecture, operations, status, Docker
+├── docs/              # specification, architecture, acceptance tests, Docker
 ├── Dockerfile         # Linux container image (backend + dashboard + engine)
 ├── docker-compose.yml # one-command Linux deployment
 ├── .env.example
-├── MASTER_PROMPT.md
 └── README.md
 ```
 
@@ -62,11 +61,12 @@ No second server or database is required. OFFLINE means waiting; LIVE queues a
 recording once per observed live episode; UNKNOWN does not imply OFFLINE.
 Checks are sequential, spaced by at least five seconds, with 60–120 seconds
 between checks per account when capacity permits. HTTP 429 honors Retry-After;
-403 pauses checks. The Accounts table shows live monitor status and check times.
+403 pauses checks. The Accounts table shows live monitor status, last check and estimated next check times.
 Disabling global monitoring does not stop manual recording. Disabling an account
 stops future checks, but does not stop an already-running recorder. A short
 offline interval missed between checks cannot distinguish two broadcasts.
 This branch is based on remote main and retains its MP3 output pipeline.
+A failed automatic recording is not retried indefinitely: use manual retry if needed.
 
 ## Features
 
@@ -90,10 +90,8 @@ This branch is based on remote main and retains its MP3 output pipeline.
 - `docs/PROJECT_SPEC.md` — product requirements and scope.
 - `docs/ARCHITECTURE.md` — component boundaries and data flow.
 - `docs/RECORDER_ADAPTER.md` — strict rules for using the existing recorder.
-- `docs/IMPLEMENTATION_PLAN.md` — execution order.
 - `docs/ACCEPTANCE_TESTS.md` — definition of done and verification.
 - `docs/DOCKER.md` — Linux/Docker deployment, configuration and troubleshooting.
-- `docs/IMPLEMENTATION_STATUS.md` — verified delivery status and report.
 
 ## Deployment facts
 

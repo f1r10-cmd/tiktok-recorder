@@ -328,6 +328,14 @@ class RecordingService:
             if recording is None:
                 return False
             account = await session.get(Account, recording.account_id)
+            if recording.trigger == "monitor":
+                latch = await session.get(LiveLatch, recording.account_id)
+                if (not self.settings.monitor_enabled or account is None or not account.enabled
+                        or latch is None or latch.username != account.username):
+                    await self._record_status(recording, S.CANCELLED, enforce=False)
+                    recording.ended_at = datetime.now(UTC)
+                    await self._add_event(session, recording_id, "cancelled", "monitoring no longer active")
+                    return False
             username = account.username if account else f"account{recording.account_id}"
             await self._add_event(session, recording_id, "start_requested", "starting recorder engine")
             container = self.adapter.validate_container(None)
@@ -429,7 +437,19 @@ class RecordingService:
             await self._add_event(
                 session, recording_id, "process_exit", f"recorder exited with code {exit_code}"
             )
-            await self._record_status(recording, S.FINALIZING, "process exited")
+            # A live broadcast can end between the status check and launch.
+            # No output from an automatic NOT_LIVE attempt is not a failed recording.
+            if recording.trigger == "monitor" and exit_code == EXIT_NOT_LIVE and not staging.is_file():
+                await self._record_status(recording, S.CANCELLED, enforce=False)
+                await self._add_event(session, recording_id, "cancelled", "stream no longer live")
+                no_live = True
+            else:
+                await self._record_status(recording, S.FINALIZING, "process exited")
+                no_live = False
+
+        if no_live:
+            await self._publish("recording.cancelled", recording_id, status=S.CANCELLED.value)
+            return
 
         await self._publish(
             "recording.finalizing", recording_id, status=S.FINALIZING.value, exit_code=exit_code

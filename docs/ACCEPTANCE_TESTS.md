@@ -1,16 +1,11 @@
 # Acceptance Tests and Definition of Done
 
-Trae must report actual commands and outcomes. Do not claim unrun tests passed.
+Report actual commands and outcomes. Do not claim unrun tests passed.
 
-> This file is the acceptance *checklist* (what must hold). The verified,
-> executed evidence for each gate is recorded in
-> [`IMPLEMENTATION_STATUS.md`](./IMPLEMENTATION_STATUS.md). Backend gates
-> (A–E, G process/security items, H) are covered by the automated suite in
-> `management/tests/`; frontend items are verified by `tsc -b && vite build`
-> plus the live dashboard/WebSocket smoke check described there.
+This checklist defines acceptance; it is not evidence that tests have passed.
 
 ## A. Backend and database
-- [ ] Backend starts on Windows.
+- [ ] Backend starts on Linux.
 - [ ] Health endpoint returns 200.
 - [ ] Resource endpoint returns CPU/RAM/disk metrics.
 - [ ] Database initializes and persists across restart.
@@ -68,15 +63,15 @@ Trae must report actual commands and outcomes. Do not claim unrun tests passed.
 - [ ] After reconnect, client refreshes current REST state.
 - [ ] Errors and empty states are usable.
 
-## G. Security and Windows
+## G. Security and Linux
 - [ ] Authentication protects management APIs.
 - [ ] WebSocket access is authenticated.
 - [ ] Passwords are hashed.
 - [ ] Default bind is localhost.
 - [ ] LAN mode is opt-in and documented.
 - [ ] Firewall instructions are provided.
-- [ ] Windows process-tree cleanup is tested or limitation documented.
-- [ ] Setup and start scripts work on Windows PowerShell.
+- [ ] Linux process-group cleanup is tested or limitation documented.
+- [ ] Docker Compose startup works on Linux.
 
 ## H. Quality gates
 - [ ] `uv run pytest` passes.
@@ -101,10 +96,15 @@ Trae must report actual commands and outcomes. Do not claim unrun tests passed.
       group (no orphans).
 - [ ] Every `COPY` source exists and none is excluded by `.dockerignore`.
 
-> Static gates (YAML validity, `COPY` source existence, `.dockerignore`) are
-> checked on any host. The build/run gates require a Docker-enabled Linux host;
-> their static-verification status is recorded in
-> [`IMPLEMENTATION_STATUS.md`](./IMPLEMENTATION_STATUS.md) §9.
+## J. Automatic monitoring
+- [ ] Disabled accounts and disabled global monitoring do not initiate new automatic recordings.
+- [ ] OFFLINE waits without creating a recording job.
+- [ ] LIVE creates one queued job through the existing admission policy.
+- [ ] UNKNOWN and HTTP errors do not re-arm an already handled episode.
+- [ ] An observed OFFLINE status re-arms monitoring.
+- [ ] HTTP 429 pauses requests, respecting Retry-After.
+- [ ] Monitoring resumes after backend restart with persisted episode protection.
+- [ ] The Accounts page displays monitoring status and estimated next check time.
 
 ## Final acceptance
 

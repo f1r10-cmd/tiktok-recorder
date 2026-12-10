@@ -119,7 +119,7 @@ COPY --from=frontend-build /src/frontend/dist /app/frontend/dist
 # --- Runtime user, entrypoint and writable volume mount points --------------
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-# Normalise CRLF -> LF (the workspace is Windows-first) and make it executable.
+# Ensure the Linux entrypoint has LF endings and is executable.
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
  && chmod +x /usr/local/bin/entrypoint.sh \
  && groupadd --gid 1000 app \

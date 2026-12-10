@@ -9,10 +9,10 @@ The user needs a simple way to create, start, stop, monitor, and organize multip
 ## 2. Users and deployment
 
 - One primary operator.
-- Windows 10/11 desktop is the target host.
+- Linux with Docker Compose is the target host.
 - Dashboard is usable locally and optionally from the user's LAN.
 - No public internet exposure by default.
-- No Docker, VMs, Kubernetes, cloud infrastructure, or paid APIs.
+- No Kubernetes, cloud infrastructure, or paid APIs required.
 
 ## 3. Functional scope
 
@@ -20,7 +20,7 @@ The user needs a simple way to create, start, stop, monitor, and organize multip
 - Add, list, edit, enable/disable, and delete account records.
 - Normalize usernames by trimming whitespace and removing one leading `@`.
 - Reject blank/invalid names and duplicates.
-- Account records do not trigger network requests.
+- Only enabled accounts are checked when the operator opts into automatic monitoring.
 
 ### Recording jobs
 - Create a job for an account.
@@ -53,7 +53,7 @@ Resource pressure blocks new starts; it does not automatically kill active jobs.
 - Prevent path traversal and arbitrary filesystem access.
 
 ### Live status
-Manual-only, and only if a verified existing recorder capability supports it. No background polling. States must distinguish `LIVE`, `OFFLINE`, `UNKNOWN`, and `ERROR`; never translate unknown into offline.
+Opt-in backend monitoring uses the public status contract from `check`. OFFLINE means waiting, LIVE queues one automatic job per observed episode, and UNKNOWN never re-arms monitoring. Respect provider rate limits and access restrictions.
 
 ## 4. Non-goals
 
@@ -100,5 +100,5 @@ Define legal transitions in one service/state machine. Every meaningful transiti
 - Do not mark complete before output validation.
 - Never overwrite output.
 - Avoid blocking the async event loop.
-- Handle app shutdown and Windows process trees.
+- Handle app shutdown and Linux process groups.
 - Make recovery decisions explicit and auditable.
