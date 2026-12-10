@@ -1,20 +1,4 @@
-"""Cross-platform child process management (Windows-first, Linux/Docker ready).
-
-Responsibilities:
-* start recorder/ffmpeg processes safely (argument arrays, never a shell);
-* capture stdout+stderr into a per-job log file;
-* track PIDs and exit codes;
-* terminate a process and its children (graceful request, then forced tree kill);
-* clean up on application shutdown so no orphan processes remain.
-
-Termination strategy per platform:
-
-* Windows - ``taskkill /PID <pid> /T [/F]`` kills the whole process tree, backed
-  by a kill-on-close Job Object (see :mod:`app.services.winjob`).
-* POSIX   - children are started in their own session/process group
-  (``start_new_session=True``) and the group is signalled with ``SIGTERM`` and
-  then ``SIGKILL``, so recorder *and* ffmpeg grandchildren are reaped.
-"""
+"""Linux process group management for recorder and FFmpeg children."""
 
 from __future__ import annotations
 
@@ -23,17 +7,11 @@ import logging
 import os
 import signal
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.services.winjob import JobObject
-
 logger = logging.getLogger(__name__)
-
-_CREATE_NEW_PROCESS_GROUP = 0x00000200
-_CREATE_NO_WINDOW = 0x08000000
 
 
 @dataclass
@@ -56,7 +34,6 @@ class ProcessManager:
 
     def __init__(self) -> None:
         self._running: dict[str, RunningProcess] = {}
-        self._job = JobObject()
         self._log_handles: dict[str, object] = {}
 
     # -- lifecycle --------------------------------------------------------
@@ -88,16 +65,6 @@ class ProcessManager:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(log_path, "ab", buffering=0)
 
-        # Windows: new process group + no console window (tree kill via taskkill).
-        # POSIX: new session so the recorder + ffmpeg tree shares one process
-        # group that can be signalled as a unit.
-        creationflags = 0
-        start_new_session = False
-        if sys.platform == "win32":
-            creationflags = _CREATE_NEW_PROCESS_GROUP
-        else:
-            start_new_session = True
-
         try:
             process = await asyncio.create_subprocess_exec(
                 *argv,
@@ -106,8 +73,7 @@ class ProcessManager:
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=log_handle,
                 stderr=asyncio.subprocess.STDOUT,
-                creationflags=creationflags,
-                start_new_session=start_new_session,
+                start_new_session=True,
             )
         except FileNotFoundError as exc:
             log_handle.close()
@@ -119,7 +85,6 @@ class ProcessManager:
         running = RunningProcess(key=key, pid=process.pid, process=process, argv=argv, log_path=log_path)
         self._running[key] = running
         self._log_handles[key] = log_handle
-        self._job.assign(process.pid)
         logger.info("started process key=%s pid=%s argv=%s", key, process.pid, argv)
         return running
 
@@ -132,14 +97,7 @@ class ProcessManager:
         return code if code is not None else -1
 
     async def terminate(self, key: str, timeout: float, grace_period: float = 12.0) -> int | None:
-        """Stop a process and its children.
-
-        Strategy: issue a graceful request (non-forced ``taskkill`` on Windows,
-        ``SIGTERM`` to the process group on POSIX) for ``grace_period`` seconds,
-        then force-kill the whole tree (``taskkill /F`` / ``SIGKILL``). The
-        recorder writes a fragmented MP4 that remains playable after an abrupt
-        stop, so forced termination does not corrupt otherwise-valid output.
-        """
+        """Signal the Linux process group, then force-kill if needed."""
         running = self._running.get(key)
         if running is None:
             return None
@@ -149,14 +107,7 @@ class ProcessManager:
         running.stopped = True
         pid = running.pid
 
-        if sys.platform == "win32":
-            try:
-                running.process.send_signal(signal.CTRL_BREAK_EVENT)
-            except (ProcessLookupError, OSError, ValueError) as exc:
-                logger.warning("CTRL_BREAK_EVENT failed for pid=%s: %s", pid, exc)
-                await self._taskkill(pid, force=False)
-        else:
-            await self._taskkill(pid, force=False)
+        self._signal_posix(pid, force=False)
 
         try:
             await asyncio.wait_for(running.process.wait(), timeout=grace_period)
@@ -165,7 +116,7 @@ class ProcessManager:
         except TimeoutError:
             logger.info("graceful stop timed out for key=%s pid=%s; forcing", key, pid)
 
-        await self._taskkill(pid, force=True)
+        self._signal_posix(pid, force=True)
         if running.process.returncode is None:
             try:
                 await asyncio.wait_for(running.process.wait(), timeout=timeout)
@@ -173,30 +124,6 @@ class ProcessManager:
                 logger.warning("process pid=%s did not exit after force kill", pid)
         self._close_log(key)
         return running.process.returncode
-
-    async def _taskkill(self, pid: int, force: bool) -> None:
-        if sys.platform != "win32":
-            self._signal_posix(pid, force)
-            return
-        args = ["taskkill", "/PID", str(pid), "/T"]
-        if force:
-            args.append("/F")
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *args,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            await proc.wait()
-        except FileNotFoundError:  # pragma: no cover - taskkill should exist on Windows
-            logger.warning("taskkill not available; falling back to terminate()")
-            running = self._running.get(str(pid))
-            if running is not None:
-                try:
-                    running.process.terminate()
-                except ProcessLookupError:
-                    pass
 
     @staticmethod
     def _signal_posix(pid: int, force: bool) -> None:
@@ -268,5 +195,4 @@ def run_command_sync(argv: list[str], timeout: float = 15.0) -> subprocess.Compl
         capture_output=True,
         timeout=timeout,
         check=False,
-        creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )

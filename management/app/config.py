@@ -8,7 +8,6 @@ workspace root. Secrets are never logged.
 from __future__ import annotations
 
 import functools
-import os
 import shutil
 from pathlib import Path
 
@@ -20,47 +19,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MANAGEMENT_DIR = PROJECT_ROOT / "management"
 
 
-def _candidate_tool_dirs() -> list[Path]:
-    """Well-known install directories for external tools (Windows-first)."""
-    dirs: list[Path] = []
-    for key, parts in (
-        ("ProgramFiles", ("nodejs",)),
-        ("ProgramFiles(x86)", ("nodejs",)),
-        ("LOCALAPPDATA", ("Programs", "nodejs")),
-        ("APPDATA", ("npm",)),
-    ):
-        base = os.environ.get(key)
-        if base:
-            dirs.append(Path(base).joinpath(*parts))
-    return dirs
-
-
 def _resolve_executable(value: str) -> str:
-    """Resolve a bare command to an absolute path when possible.
-
-    Windows services and freshly-spawned shells frequently do not inherit an
-    updated ``PATH``, which would make an installed tool look missing. Look the
-    command up via ``shutil.which`` first, then fall back to the standard
-    installation directories. Values that are already explicit paths are
-    returned unchanged, as is any command we cannot resolve.
-    """
-    if not value:
-        return value
-    candidate = Path(value)
-    if candidate.is_absolute() or candidate.parent != Path("."):
-        return value
-    found = shutil.which(value)
-    if found:
-        return found
-    names = [value]
-    if not value.lower().endswith(".exe"):
-        names.append(f"{value}.exe")
-    for directory in _candidate_tool_dirs():
-        for name in names:
-            exe = directory / name
-            if exe.is_file():
-                return str(exe)
-    return value
+    """Resolve a command using the Linux PATH."""
+    return shutil.which(value) or value
 
 
 class Settings(BaseSettings):
@@ -108,6 +69,7 @@ class Settings(BaseSettings):
     delete_source_after_conversion: bool = True
 
     # --- Concurrency / admission ----------------------------------------
+    monitor_enabled: bool = False
     max_concurrent_recordings: int = 3
     scheduler_interval_seconds: float = 2.0
     cpu_threshold_percent: float = 90.0

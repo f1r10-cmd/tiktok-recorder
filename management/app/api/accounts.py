@@ -23,12 +23,12 @@ from app.services.account_service import AccountState
 router = APIRouter(prefix="/api/accounts", tags=["accounts"], dependencies=[Depends(require_user)])
 
 
-def _to_read(account: Account, state: AccountState | None) -> AccountRead:
+def _to_read(account: Account, state: AccountState | None, ctx: AppContext) -> AccountRead:
     data = AccountRead.model_validate(account)
     if state is not None:
         data.state = state.state
         data.active_recording_id = state.active_recording_id
-    return data
+    return data.model_copy(update=ctx.live_monitor.view(account))
 
 
 @router.get("", response_model=list[AccountRead])
@@ -37,39 +37,40 @@ async def list_accounts(
     enabled: bool | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
+    ctx: AppContext = Depends(get_context),
 ) -> list[AccountRead]:
     from app.services.account_service import account_service
 
     _, accounts, states = await account_service.list_accounts(
         search=search, enabled=enabled, limit=limit, offset=offset
     )
-    return [_to_read(a, states.get(a.id)) for a in accounts]
+    return [_to_read(a, states.get(a.id), ctx) for a in accounts]
 
 
 @router.post("", response_model=AccountRead, status_code=status.HTTP_201_CREATED)
-async def create_account(payload: AccountCreate) -> AccountRead:
+async def create_account(payload: AccountCreate, ctx: AppContext = Depends(get_context)) -> AccountRead:
     from app.services.account_service import account_service
 
     account = await account_service.create_account(payload)
-    return _to_read(account, AccountState("idle"))
+    return _to_read(account, AccountState("idle"), ctx)
 
 
 @router.get("/{account_id}", response_model=AccountRead)
-async def get_account(account_id: int) -> AccountRead:
+async def get_account(account_id: int, ctx: AppContext = Depends(get_context)) -> AccountRead:
     from app.services.account_service import account_service
 
     account = await account_service.get_account(account_id)
     state = await account_service.get_state(account_id)
-    return _to_read(account, state)
+    return _to_read(account, state, ctx)
 
 
 @router.patch("/{account_id}", response_model=AccountRead)
-async def update_account(account_id: int, payload: AccountUpdate) -> AccountRead:
+async def update_account(account_id: int, payload: AccountUpdate, ctx: AppContext = Depends(get_context)) -> AccountRead:
     from app.services.account_service import account_service
 
     account = await account_service.update_account(account_id, payload)
     state = await account_service.get_state(account_id)
-    return _to_read(account, state)
+    return _to_read(account, state, ctx)
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)

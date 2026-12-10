@@ -7,21 +7,21 @@ its verified CLI interface.
 
 ## Requirements
 
-- Windows 10/11
+- Linux
 - Python >= 3.11
 - [`uv`](https://docs.astral.sh/uv/) for environment management
 - Node.js (LTS) and FFmpeg installed for the recorder engine
 
 ## Development
 
-```powershell
+```bash
 uv sync --extra dev
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8787
 ```
 
 ## Tests
 
-```powershell
+```bash
 uv run pytest -q
 uv run ruff check .
 ```

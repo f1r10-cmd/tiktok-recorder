@@ -11,6 +11,7 @@ from app.config import Settings
 from app.database.engine import dispose_engine, init_db, init_engine
 from app.events import bus, envelope
 from app.services.file_service import FileService
+from app.services.live_monitor import LiveMonitor
 from app.services.process_manager import ProcessManager
 from app.services.queue_manager import QueueManager
 from app.services.recorder_adapter import RecorderAdapter
@@ -31,6 +32,7 @@ class AppContext:
     resource_monitor: ResourceMonitor
     queue_manager: QueueManager
     settings_service: SettingsService
+    live_monitor: LiveMonitor
     _metrics_task: asyncio.Task[None] | None = field(default=None, repr=False)
     _metrics_interval: float = 2.0
 
@@ -58,6 +60,7 @@ class AppContext:
             resource_monitor=resources,
             queue_manager=queue,
             settings_service=settings_service,
+            live_monitor=LiveMonitor(settings, recordings, queue),
         )
 
     async def startup(self) -> None:
@@ -70,6 +73,7 @@ class AppContext:
             )
         await self.recording_service.recover()
         await self.queue_manager.start()
+        await self.live_monitor.start()
         self._metrics_task = asyncio.create_task(self._metrics_loop())
 
     async def shutdown(self) -> None:
@@ -78,6 +82,7 @@ class AppContext:
             self._metrics_task.cancel()
             await asyncio.gather(self._metrics_task, return_exceptions=True)
             self._metrics_task = None
+        await self.live_monitor.stop()
         await self.queue_manager.stop()
         await self.recording_service.shutdown()
         await self.process_manager.shutdown()

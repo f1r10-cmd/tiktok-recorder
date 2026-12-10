@@ -167,3 +167,14 @@ class Setting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class LiveLatch(Base):
+    """One automatic job per observed live episode, including across restarts."""
+
+    __tablename__ = "live_latches"
+
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    username: Mapped[str] = mapped_column(String(128), nullable=False)

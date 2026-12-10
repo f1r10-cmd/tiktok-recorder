@@ -23,6 +23,7 @@ from app.database.models import (
     ACTIVE_STATUSES,
     TERMINAL_STATUSES,
     Account,
+    LiveLatch,
     Recording,
     RecordingEvent,
     RecordingFile,
@@ -85,6 +86,7 @@ class RecordingService:
         self.pm = process_manager
         self.files = file_service
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        self._creation_lock = asyncio.Lock()
 
     # -- helpers ----------------------------------------------------------
     @staticmethod
@@ -215,7 +217,18 @@ class RecordingService:
         return result
 
     # -- job creation -----------------------------------------------------
-    async def create_job(self, account_id: int, *, priority: int = 0, trigger: str = "manual") -> Recording:
+    async def create_job(
+        self, account_id: int, *, priority: int = 0, trigger: str = "manual",
+        expected_username: str | None = None,
+    ) -> Recording:
+        async with self._creation_lock:
+            return await self._create_job(
+                account_id, priority=priority, trigger=trigger, expected_username=expected_username
+            )
+
+    async def _create_job(
+        self, account_id: int, *, priority: int, trigger: str, expected_username: str | None
+    ) -> Recording:
         if not self.adapter.is_available():
             raise RecorderUnavailableError(
                 f"recorder entrypoint not found: {self.adapter.entrypoint}; build it in recorder-engine/node"
@@ -227,6 +240,14 @@ class RecordingService:
             if not account.enabled:
                 raise ConflictError(f"account '{account.username}' is disabled")
 
+            monitored = trigger == "monitor"
+            if monitored:
+                if account.username != expected_username:
+                    raise ConflictError("monitored account changed")
+                latch = await session.get(LiveLatch, account_id)
+                if latch is not None and latch.username == account.username:
+                    raise ConflictError("live episode already handled")
+
             duplicate = await session.scalar(
                 select(Recording.id)
                 .where(Recording.account_id == account_id)
@@ -234,6 +255,9 @@ class RecordingService:
                 .limit(1)
             )
             if duplicate is not None:
+                if monitored:
+                    await session.merge(LiveLatch(account_id=account_id, username=account.username))
+                    return await session.get(Recording, duplicate)
                 raise ConflictError(
                     f"account '{account.username}' already has an active or queued recording (#{duplicate})"
                 )
@@ -245,6 +269,8 @@ class RecordingService:
                 trigger=trigger,
             )
             session.add(recording)
+            if monitored:
+                await session.merge(LiveLatch(account_id=account_id, username=account.username))
             await session.flush()
             await self._add_event(session, recording.id, "queued", "recording job created")
             await session.refresh(recording)
@@ -253,6 +279,38 @@ class RecordingService:
         await self._publish("recording.created", recording_id, status=S.QUEUED.value, account_id=account_id)
         await self._publish("queue.updated", recording_id)
         return recording
+
+    async def observe_offline(self, account_id: int, username: str) -> None:
+        """Re-arm monitoring only on a confirmed offline result."""
+        cancelled = []
+        async with self._creation_lock:
+            async with session_scope() as session:
+                account = await session.get(Account, account_id)
+                if account is None or account.username != username or not account.enabled:
+                    return
+                latch = await session.get(LiveLatch, account_id)
+                if latch is not None:
+                    await session.delete(latch)
+                ids = (await session.execute(
+                    select(Recording.id).where(
+                        Recording.account_id == account_id,
+                        Recording.trigger == "monitor",
+                        Recording.status == S.QUEUED.value,
+                    )
+                )).scalars().all()
+                for recording_id in ids:
+                    result = await session.execute(
+                        update(Recording).where(
+                            Recording.id == recording_id, Recording.status == S.QUEUED.value
+                        ).values(status=S.CANCELLED.value, ended_at=datetime.now(UTC),
+                                 updated_at=datetime.now(UTC))
+                    )
+                    if result.rowcount == 1:
+                        await self._add_event(session, recording_id, "cancelled", "stream went offline")
+                        cancelled.append(recording_id)
+        for recording_id in cancelled:
+            await self._publish("recording.cancelled", recording_id, status=S.CANCELLED.value)
+            await self._publish("queue.updated", recording_id)
 
     # -- scheduler entry point -------------------------------------------
     async def start_job(self, recording_id: int) -> bool:

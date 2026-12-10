@@ -209,6 +209,15 @@ export function Accounts() {
     { key: "id", header: "ID", render: (row) => row.id },
     { key: "username", header: "Username", className: "mono", render: (row) => row.username },
     { key: "state", header: "State", render: (row) => <StatusBadge status={row.state} /> },
+    { key: "monitor", header: "Live monitor", render: (row) => (
+      <div title={row.monitor_error ?? ""}>
+        <StatusBadge status={row.monitor_status} />
+        {row.monitor_checked_at && <div>Last: {formatDateTime(row.monitor_checked_at)}</div>}
+        {row.monitor_next_check_at && <div>Next: {formatDateTime(row.monitor_next_check_at)}</div>}
+        {row.monitor_error && <div>{row.monitor_error}</div>}
+      </div>
+    ) },
+
     {
       key: "enabled",
       header: "Enabled",

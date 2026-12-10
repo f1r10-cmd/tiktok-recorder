@@ -65,6 +65,10 @@ class AccountRead(BaseModel):
     # Derived, non-persisted fields.
     state: str = "idle"
     active_recording_id: int | None = None
+    monitor_status: str = "disabled"
+    monitor_checked_at: datetime | None = None
+    monitor_next_check_at: datetime | None = None
+    monitor_error: str | None = None
 
 
 class BulkImportRequest(BaseModel):

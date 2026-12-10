@@ -7,6 +7,10 @@ export interface Account {
   updated_at: string;
   state: string;
   active_recording_id: number | null;
+  monitor_status: string;
+  monitor_checked_at: string | null;
+  monitor_next_check_at: string | null;
+  monitor_error: string | null;
 }
 
 export interface Recording {
